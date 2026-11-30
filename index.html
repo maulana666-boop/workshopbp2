@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Produksi Baut — Pengawasan Produksi</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- ============ LOGIN ============ -->
+<section id="login" class="login hidden">
+  <form id="loginForm" class="login-card">
+    <div class="brand-badge">PB</div>
+    <h1>Pengawasan Produksi</h1>
+    <p class="muted">Masuk dengan ID dan password</p>
+    <label>ID</label>
+    <input name="id" autocomplete="username" required autofocus>
+    <label>Password</label>
+    <input name="password" type="password" autocomplete="current-password" required>
+    <button class="btn primary block" type="submit">Masuk</button>
+    <p id="loginErr" class="err"></p>
+  </form>
+</section>
+
+<!-- ============ APLIKASI ============ -->
+<div id="app" class="app hidden">
+  <aside class="sidebar" id="sidebar">
+    <div class="side-top">
+      <span class="brand-badge sm">PB</span><strong>Produksi Baut</strong>
+    </div>
+    <div class="side-user">
+      <span class="muted small">Login sebagai:</span>
+      <strong id="userName">-</strong>
+    </div>
+    <nav>
+      <p class="nav-title">MENU UTAMA</p>
+      <a href="#/dashboard" data-r="dashboard">📊 Dashboard</a>
+      <a href="#/sparepart" data-r="sparepart">📦 Gudang Sparepart</a>
+      <a href="#/mesin" data-r="mesin">⚙️ Data Mesin</a>
+      <a href="#/produk" data-r="produk">🔩 Produk Baut</a>
+      <p class="nav-title">PENDATAAN</p>
+      <a href="#/input" data-r="input">📝 Input Data</a>
+      <p class="nav-title">PENGATURAN</p>
+      <a href="#" id="logout" class="danger">↪ Keluar (Logout)</a>
+    </nav>
+  </aside>
+  <div class="scrim" id="scrim"></div>
+
+  <main>
+    <button class="burger" id="burger" aria-label="Menu">☰</button>
+    <div id="view"></div>
+  </main>
+</div>
+
+<div id="modal" class="modal hidden"><div class="modal-box"><button class="x" id="modalX">✕</button><div id="modalBody"></div></div></div>
+<div id="toast" class="toast"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

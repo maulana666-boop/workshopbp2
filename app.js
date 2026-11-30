@@ -141,12 +141,12 @@ async function pgSparepart() {
     <div><a class="btn primary" href="#/input" onclick="sessionStorage.tab='trx'">+ Catat Barang Masuk/Keluar</a></div></div>
   <div class="card">
     <input class="search" id="cari" placeholder="Cari kode / nama / lokasi…">
-    <div class="tbl-wrap" style="margin-top:12px"><table><thead><tr><th>Kode</th><th>Nama</th><th>Kategori</th><th>Lokasi</th><th>Stok</th><th>Min</th><th>Status</th></tr></thead>
+    <div class="tbl-wrap" style="margin-top:12px"><table><thead><tr><th>Kode</th><th>Nama</th><th>Merk</th><th>Kategori</th><th>Lokasi</th><th>Stok</th><th>Min</th><th>Status</th></tr></thead>
     <tbody id="tb"></tbody></table></div></div>`;
   const draw = () => {
     const k = $("#cari").value.toLowerCase();
-    const rows = data.filter(s => [s.kode, s.nama, s.lokasi, s.kategori].join(" ").toLowerCase().includes(k));
-    $("#tb").innerHTML = rows.length ? rows.map(s => `<tr class="clickable" data-id="${s.id}"><td>${esc(s.kode)}</td><td><strong>${esc(s.nama)}</strong></td><td>${esc(s.kategori || "-")}</td><td>${esc(s.lokasi || "-")}</td><td><strong>${num(s.stok)}</strong> ${esc(s.satuan)}</td><td>${num(s.stok_minimum)}</td><td>${badgeStok(s)}</td></tr>`).join("") : `<tr><td colspan="7" class="empty">Belum ada data</td></tr>`;
+    const rows = data.filter(s => [s.kode, s.nama, s.merk, s.lokasi, s.kategori].join(" ").toLowerCase().includes(k));
+    $("#tb").innerHTML = rows.length ? rows.map(s => `<tr class="clickable" data-id="${s.id}"><td>${esc(s.kode)}</td><td><strong>${esc(s.nama)}</strong></td><td>${esc(s.merk || "-")}</td><td>${esc(s.kategori || "-")}</td><td>${esc(s.lokasi || "-")}</td><td><strong>${num(s.stok)}</strong> ${esc(s.satuan)}</td><td>${num(s.stok_minimum)}</td><td>${badgeStok(s)}</td></tr>`).join("") : `<tr><td colspan="8" class="empty">Belum ada data</td></tr>`;
     $$("#tb tr[data-id]").forEach(tr => tr.onclick = () => detailSparepart(data.find(s => s.id === tr.dataset.id)));
   };
   $("#cari").oninput = draw; draw();
@@ -160,7 +160,7 @@ async function detailSparepart(s) {
   const mesinPakai = [...new Set(pakai.map(p => p.perawatan?.mesin?.nama).filter(Boolean))];
   openModal(`
     <h2 style="margin-top:0">${esc(s.nama)}</h2>
-    <dl class="kv"><dt>Kode</dt><dd>${esc(s.kode)}</dd><dt>Kategori</dt><dd>${esc(s.kategori || "-")}</dd>
+    <dl class="kv"><dt>Kode</dt><dd>${esc(s.kode)}</dd><dt>Merk</dt><dd>${esc(s.merk || "-")}</dd><dt>Kategori</dt><dd>${esc(s.kategori || "-")}</dd>
       <dt>Lokasi</dt><dd><strong>${esc(s.lokasi || "-")}</strong></dd><dt>Stok</dt><dd><strong>${num(s.stok)}</strong> ${esc(s.satuan)} ${badgeStok(s)}</dd>
       <dt>Stok minimum</dt><dd>${num(s.stok_minimum)}</dd><dt>Dipakai di mesin</dt><dd>${mesinPakai.map(esc).join(", ") || "-"}</dd>
       <dt>Keterangan</dt><dd>${esc(s.keterangan || "-")}</dd></dl>
@@ -280,7 +280,7 @@ async function pgInput() {
   ]);
   const F = {
     sparepart: () => `<div class="fgrid">
-      ${inp("kode", "Kode *", "text", true)}${inp("nama", "Nama *", "text", true)}${inp("kategori", "Kategori")}${inp("satuan", "Satuan", "text", false, "pcs")}
+      ${inp("kode", "Kode *", "text", true)}${inp("nama", "Nama *", "text", true)}${inp("merk", "Merk / Brand")}${inp("kategori", "Kategori")}${inp("satuan", "Satuan", "text", false, "pcs")}
       ${inp("lokasi", "Lokasi gudang (rak/baris)")}${inp("stok_minimum", "Stok minimum", "number", false, 0)}${inp("stok_awal", "Stok awal", "number", false, 0)}
       <div class="full">${inp("keterangan", "Keterangan")}</div></div>`,
     trx: () => `<div class="fgrid">
@@ -316,7 +316,7 @@ async function pgInput() {
 
   const save = {
     async sparepart(f) {
-      const row = pick(f, ["kode", "nama", "kategori", "satuan", "lokasi", "keterangan"]);
+      const row = pick(f, ["kode", "nama", "merk", "kategori", "satuan", "lokasi", "keterangan"]);
       row.stok_minimum = +f.get("stok_minimum") || 0;
       const [ins] = await q(sb.from("spareparts").insert(row).select());
       const awal = +f.get("stok_awal") || 0;

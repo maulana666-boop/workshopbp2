@@ -113,3 +113,16 @@ tr.clickable:hover td{background:var(--bg)}
   main{padding:16px}
 }
 @media (max-width:480px){.stats{grid-template-columns:1fr}.banner h1{font-size:21px}.kv{grid-template-columns:1fr}}
+
+/* ---------- cetak ---------- */
+@media print{
+  :root{--bg:#fff;--card:#fff;--ink:#000;--muted:#444;--line:#bbb;--okbg:#fff;--warnbg:#fff;--badbg:#fff;--infobg:#fff;--ok:#000;--warn:#000;--bad:#000;--info:#000}
+  .sidebar,.burger,.scrim,.toast,.modal,button,.btn,.search,.tabs,.live{display:none!important}
+  .app{display:block}
+  main{padding:0}
+  main::before{content:"PRODUKSI BAUT · Dicetak " attr(data-tgl);display:block;font-weight:700;margin-bottom:12px;border-bottom:2px solid #000;padding-bottom:6px}
+  .card,.banner{box-shadow:none;border:1px solid #bbb;break-inside:avoid;background:#fff;color:#000}
+  .tbl-wrap{overflow:visible}
+  .badge{border:1px solid #999;padding:1px 8px}
+  tr{break-inside:avoid}
+}

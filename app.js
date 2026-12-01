@@ -68,6 +68,25 @@ function editForm(tabel, row, fields, after) {
   };
 }
 
+/* ---------- EKSPOR EXCEL & CETAK ---------- */
+const tools = () => `<button class="btn" id="xl">⬇ Excel</button> <button class="btn" onclick="cetak()">🖨 Cetak</button>`;
+function cetak() { $("main").dataset.tgl = new Date().toLocaleString("id-ID"); window.print(); }
+function exportXlsx(nama, rows) {
+  if (!rows.length) return toast("Tidak ada data untuk diekspor", true);
+  const file = `${nama}-${today()}`;
+  if (window.XLSX) {
+    const ws = XLSX.utils.json_to_sheet(rows);
+    ws["!cols"] = Object.keys(rows[0]).map(k => ({ wch: Math.min(40, Math.max(k.length, ...rows.map(r => String(r[k] ?? "").length)) + 2) }));
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Data");
+    XLSX.writeFile(wb, file + ".xlsx");
+  } else {                                   // cadangan: CSV (titik koma, cocok untuk Excel Indonesia)
+    const keys = Object.keys(rows[0]), cell = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const csv = "﻿" + [keys.map(cell).join(";"), ...rows.map(r => keys.map(k => cell(r[k])).join(";"))].join("\r\n");
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = file + ".csv"; a.click();
+  }
+}
+const statusStok = s => Number(s.stok) <= 0 ? "Habis" : Number(s.stok) <= Number(s.stok_minimum || 0) ? "Menipis" : "Aman";
+
 /* ---------- LOGIN / SESI ---------- */
 $("#loginForm").onsubmit = async e => {
   e.preventDefault();
@@ -159,7 +178,7 @@ async function pgSparepart() {
   const data = await q(sb.from("v_sparepart_stok").select("*").order("nama"));
   view().innerHTML = `
   <div class="page-head"><h1>📦 Gudang Sparepart</h1>
-    <div><a class="btn primary" href="#/input" onclick="sessionStorage.tab='trx'">+ Catat Barang Masuk/Keluar</a></div></div>
+    <div>${tools()} <a class="btn primary" href="#/input" onclick="sessionStorage.tab='trx'">+ Catat Barang Masuk/Keluar</a></div></div>
   <div class="card">
     <input class="search" id="cari" placeholder="Cari kode / nama / lokasi…">
     <div class="tbl-wrap" style="margin-top:12px"><table><thead><tr><th>Kode</th><th>Nama</th><th>Merk</th><th>Kategori</th><th>Lokasi</th><th>Stok</th><th>Min</th><th>Status</th></tr></thead>
@@ -171,6 +190,11 @@ async function pgSparepart() {
     $$("#tb tr[data-id]").forEach(tr => tr.onclick = () => detailSparepart(data.find(s => s.id === tr.dataset.id)));
   };
   $("#cari").oninput = draw; draw();
+  $("#xl").onclick = () => {
+    const k = $("#cari").value.toLowerCase();
+    exportXlsx("gudang-sparepart", data.filter(s => [s.kode, s.nama, s.merk, s.lokasi, s.kategori].join(" ").toLowerCase().includes(k))
+      .map(s => ({ Kode: s.kode, Nama: s.nama, Merk: s.merk, Kategori: s.kategori, Lokasi: s.lokasi, Stok: Number(s.stok), Satuan: s.satuan, "Stok Minimum": Number(s.stok_minimum || 0), Status: statusStok(s) })));
+  };
 }
 
 async function detailSparepart(s) {
@@ -201,13 +225,14 @@ async function detailSparepart(s) {
 async function pgMesin() {
   const mesin = await q(sb.from("mesin").select("*").order("kode"));
   view().innerHTML = `
-  <div class="page-head"><h1>⚙️ Data Mesin</h1><a class="btn primary" href="#/input" onclick="sessionStorage.tab='mesin'">+ Tambah Mesin</a></div>
+  <div class="page-head"><h1>⚙️ Data Mesin</h1><div>${tools()} <a class="btn primary" href="#/input" onclick="sessionStorage.tab='mesin'">+ Tambah Mesin</a></div></div>
   <div class="grid mesin-grid">${mesin.map(m => `
     <div class="card clickable" onclick="location.hash='#/mesin/${m.id}'">
       <div style="display:flex;justify-content:space-between;gap:8px"><strong style="font-size:17px">${esc(m.nama)}</strong>${badgeMesin(m.status)}</div>
       <p class="muted small" style="margin:6px 0">${esc(m.kode)} · ${esc(m.tipe || "-")}</p>
       <p class="small" style="margin:0">${esc(m.merk || "-")} ${m.tahun ? "(" + m.tahun + ")" : ""}<br>📍 ${esc(m.lokasi || "-")}</p>
     </div>`).join("") || `<p class="empty">Belum ada mesin. Tambahkan lewat menu Input Data.</p>`}</div>`;
+  $("#xl").onclick = () => exportXlsx("data-mesin", mesin.map(m => ({ Kode: m.kode, Nama: m.nama, Tipe: m.tipe, Merk: m.merk, Tahun: m.tahun, Lokasi: m.lokasi, Status: m.status, Keterangan: m.keterangan })));
 }
 
 async function pgMesinDetail(id) {
@@ -220,7 +245,7 @@ async function pgMesinDetail(id) {
   const totalJam = pakai.reduce((a, p) => a + Number(p.jam_operasi || 0), 0);
   const totalOut = pakai.reduce((a, p) => a + Number(p.jumlah_output || 0), 0);
   view().innerHTML = `
-  <div class="page-head"><h1>⚙️ ${esc(m.nama)}</h1><div><a class="btn" href="#/mesin">← Kembali</a> <button class="btn" id="edM">✏️ Edit</button> <button class="btn del" id="delM">Hapus mesin</button></div></div>
+  <div class="page-head"><h1>⚙️ ${esc(m.nama)}</h1><div><a class="btn" href="#/mesin">← Kembali</a> ${tools()} <button class="btn" id="edM">✏️ Edit</button> <button class="btn del" id="delM">Hapus mesin</button></div></div>
   <div class="grid two">
     <div class="card"><h2>Inventaris Mesin</h2><dl class="kv">
       <dt>Kode</dt><dd>${esc(m.kode)}</dd><dt>Tipe</dt><dd>${esc(m.tipe || "-")}</dd><dt>Merk</dt><dd>${esc(m.merk || "-")}</dd>
@@ -243,6 +268,7 @@ async function pgMesinDetail(id) {
   <div class="card" style="margin-top:16px"><h2>📈 Riwayat Penggunaan</h2><div class="tbl-wrap"><table><thead><tr><th>Tanggal</th><th>Shift</th><th>Produk</th><th>Jam</th><th>Output</th><th>Operator</th><th></th></tr></thead><tbody>
     ${pakai.map(p => `<tr><td>${tgl(p.tanggal)}</td><td>${esc(p.shift || "-")}</td><td>${esc(p.produk?.nama || "-")}</td><td>${num(p.jam_operasi)}</td><td>${num(p.jumlah_output)}</td><td>${esc(p.operator || "-")}</td><td><button class="btn sm del" data-dp="${p.id}">✕</button></td></tr>`).join("") || `<tr><td colspan="7" class="empty">Belum ada data</td></tr>`}
   </tbody></table></div></div>`;
+  $("#xl").onclick = () => exportXlsx(`perawatan-${m.kode}`, rawat.map(r => ({ Tanggal: r.tanggal, Jenis: r.jenis, Deskripsi: r.deskripsi, Teknisi: r.teknisi, "Durasi (jam)": r.durasi_jam, "Sparepart dipakai": (r.perawatan_sparepart || []).map(x => `${x.spareparts.nama} x${x.jumlah}`).join(", ") })));
   $("#edM").onclick = () => editForm("mesin", m, MESIN_FIELDS, () => pgMesinDetail(id));
   $("#delM").onclick = async () => { await hapus("mesin", id, `mesin "${m.nama}"`); location.hash = "#/mesin"; };
   $$("[data-dp]").forEach(b => b.onclick = () => hapus("penggunaan_mesin", b.dataset.dp, "catatan penggunaan ini", () => pgMesinDetail(id)));
@@ -259,12 +285,13 @@ async function pgProduk() {
   ]);
   const jml = id => pm.filter(x => x.produk_id === id).length;
   view().innerHTML = `
-  <div class="page-head"><h1>🔩 Produk Baut</h1><a class="btn primary" href="#/input" onclick="sessionStorage.tab='produk'">+ Tambah Produk</a></div>
+  <div class="page-head"><h1>🔩 Produk Baut</h1><div>${tools()} <a class="btn primary" href="#/input" onclick="sessionStorage.tab='produk'">+ Tambah Produk</a></div></div>
   <div class="card"><p class="muted small" style="margin-top:0">Klik produk untuk melihat mesin yang dapat memproduksinya.</p>
   <div class="tbl-wrap"><table><thead><tr><th>Kode</th><th>Nama</th><th>Tipe</th><th>Ukuran</th><th>Material</th><th>Grade</th><th>Mesin</th></tr></thead><tbody>
   ${produk.map(p => `<tr class="clickable" data-id="${p.id}"><td>${esc(p.kode)}</td><td><strong>${esc(p.nama)}</strong></td><td>${esc(p.tipe || "-")}</td><td>${esc(p.ukuran || "-")}</td><td>${esc(p.material || "-")}</td><td>${esc(p.grade || "-")}</td><td><span class="badge b-info">${jml(p.id)} mesin</span></td></tr>`).join("") || `<tr><td colspan="7" class="empty">Belum ada produk</td></tr>`}
   </tbody></table></div></div>`;
   $$("tr[data-id]").forEach(tr => tr.onclick = () => detailProduk(produk.find(p => p.id === tr.dataset.id)));
+  $("#xl").onclick = () => exportXlsx("produk-baut", produk.map(p => ({ Kode: p.kode, Nama: p.nama, Tipe: p.tipe, Ukuran: p.ukuran, Material: p.material, Grade: p.grade, "Dapat dibuat di mesin": pm.filter(x => x.produk_id === p.id).map(x => x.mesin?.nama).join(", ") })));
 }
 
 async function detailProduk(p) {

@@ -7,4 +7,6 @@ const CONFIG = {
   SUBJUDUL: "Sistem Pengawasan Produksi · Bagian Pembuatan Baut",
   // Login memakai ID. ID "budi" otomatis menjadi email "budi@produksi.local" di Supabase Auth.
   DOMAIN_ID: "produksi.local",
+  LOGIN_ULANG: "harian",
+BATAS_JAM: 24,
 };

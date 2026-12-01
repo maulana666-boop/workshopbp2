@@ -47,6 +47,27 @@ async function hapus(tabel, id, label, after) {
   catch (e) { toast(e.message, true); }
 }
 
+/* ---------- EDIT DATA (form edit generik) ---------- */
+const SP_FIELDS = [["kode", "Kode *"], ["nama", "Nama *"], ["merk", "Merk / Brand"], ["kategori", "Kategori"], ["satuan", "Satuan"], ["lokasi", "Lokasi gudang (rak/baris)"], ["stok_minimum", "Stok minimum", "number"], ["keterangan", "Keterangan"]];
+const MESIN_FIELDS = [["kode", "Kode mesin *"], ["nama", "Nama mesin *"], ["tipe", "Tipe"], ["merk", "Merk"], ["tahun", "Tahun", "number"], ["lokasi", "Lokasi / line"], ["status", "Status", "select", ["Aktif", "Perbaikan", "Nonaktif"]], ["keterangan", "Keterangan"]];
+const PRODUK_FIELDS = [["kode", "Kode produk *"], ["nama", "Nama produk *"], ["tipe", "Tipe"], ["ukuran", "Ukuran"], ["material", "Material"], ["grade", "Grade"], ["keterangan", "Keterangan"]];
+
+function editForm(tabel, row, fields, after) {
+  const el = ([n, l, t = "text", o]) => `<div><label>${l}</label>` + (t === "select"
+    ? `<select name="${n}">${o.map(v => `<option ${v === row[n] ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>`
+    : `<input name="${n}" type="${t}" ${t === "number" ? 'step="any"' : ""} ${["kode", "nama"].includes(n) ? "required" : ""} value="${esc(row[n])}">`) + `</div>`;
+  openModal(`<h2 style="margin-top:0">✏️ Edit data</h2>
+    <form id="efrm"><div class="fgrid">${fields.map(el).join("")}</div>
+    <button class="btn primary block" type="submit" style="max-width:220px">Simpan perubahan</button></form>`);
+  $("#efrm").onsubmit = async e => {
+    e.preventDefault();
+    const f = new FormData(e.target), upd = {};
+    fields.forEach(([n]) => { const v = f.get(n); upd[n] = v === "" ? (n === "stok_minimum" ? 0 : null) : v; });
+    try { await q(sb.from(tabel).update(upd).eq("id", row.id)); toast("✔ Perubahan tersimpan"); closeModal(); after(); }
+    catch (err) { toast(err.message, true); }
+  };
+}
+
 /* ---------- LOGIN / SESI ---------- */
 $("#loginForm").onsubmit = async e => {
   e.preventDefault();
@@ -165,11 +186,13 @@ async function detailSparepart(s) {
       <dt>Stok minimum</dt><dd>${num(s.stok_minimum)}</dd><dt>Dipakai di mesin</dt><dd>${mesinPakai.map(esc).join(", ") || "-"}</dd>
       <dt>Keterangan</dt><dd>${esc(s.keterangan || "-")}</dd></dl>
     <h3>Riwayat Masuk / Keluar</h3>
-    <div class="tbl-wrap"><table><thead><tr><th>Tanggal</th><th>Tipe</th><th>Jumlah</th><th>Mesin</th><th>Petugas</th><th>Ket.</th></tr></thead><tbody>
-    ${trx.map(t => `<tr><td>${tgl(t.tanggal)}</td><td><span class="badge ${t.tipe === "masuk" ? "b-ok" : "b-warn"}">${t.tipe}</span></td><td>${num(t.jumlah)}</td><td>${esc(t.mesin?.nama || "-")}</td><td>${esc(t.petugas || "-")}</td><td>${esc(t.keterangan || "")}</td></tr>`).join("") || `<tr><td colspan="6" class="empty">Belum ada transaksi</td></tr>`}
+    <div class="tbl-wrap"><table><thead><tr><th>Tanggal</th><th>Tipe</th><th>Jumlah</th><th>Mesin</th><th>Petugas</th><th>Ket.</th><th></th></tr></thead><tbody>
+    ${trx.map(t => `<tr><td>${tgl(t.tanggal)}</td><td><span class="badge ${t.tipe === "masuk" ? "b-ok" : "b-warn"}">${t.tipe}</span></td><td>${num(t.jumlah)}</td><td>${esc(t.mesin?.nama || "-")}</td><td>${esc(t.petugas || "-")}</td><td>${esc(t.keterangan || "")}</td><td>${t.perawatan_id ? `<span class="muted small">via perawatan</span>` : `<button class="btn sm del" data-dt="${t.id}">✕</button>`}</td></tr>`).join("") || `<tr><td colspan="7" class="empty">Belum ada transaksi</td></tr>`}
     </tbody></table></div>
-    <p style="margin-top:16px"><button class="btn del" id="delSp">Hapus sparepart</button></p>`);
-  $("#delSp").onclick = () => hapus("spareparts", s.id, `sparepart "${s.nama}"`, pgSparepart);
+    <p style="margin-top:16px;display:flex;gap:8px"><button class="btn primary" id="edSp">✏️ Edit sparepart</button><button class="btn del" id="delSp">Hapus sparepart</button></p>`);
+  $("#edSp").onclick = () => editForm("spareparts", s, SP_FIELDS, pgSparepart);
+  $$("[data-dt]").forEach(b => b.onclick = () => hapus("transaksi_sparepart", b.dataset.dt, "catatan transaksi ini (stok dihitung ulang)", pgSparepart));
+  $("#delSp").onclick = () => hapus("spareparts", s.id, `sparepart "${s.nama}" beserta seluruh riwayat masuk/keluarnya`, pgSparepart);
 }
 
 /* =====================================================================
@@ -197,7 +220,7 @@ async function pgMesinDetail(id) {
   const totalJam = pakai.reduce((a, p) => a + Number(p.jam_operasi || 0), 0);
   const totalOut = pakai.reduce((a, p) => a + Number(p.jumlah_output || 0), 0);
   view().innerHTML = `
-  <div class="page-head"><h1>⚙️ ${esc(m.nama)}</h1><div><a class="btn" href="#/mesin">← Kembali</a> <button class="btn del" id="delM">Hapus mesin</button></div></div>
+  <div class="page-head"><h1>⚙️ ${esc(m.nama)}</h1><div><a class="btn" href="#/mesin">← Kembali</a> <button class="btn" id="edM">✏️ Edit</button> <button class="btn del" id="delM">Hapus mesin</button></div></div>
   <div class="grid two">
     <div class="card"><h2>Inventaris Mesin</h2><dl class="kv">
       <dt>Kode</dt><dd>${esc(m.kode)}</dd><dt>Tipe</dt><dd>${esc(m.tipe || "-")}</dd><dt>Merk</dt><dd>${esc(m.merk || "-")}</dd>
@@ -217,10 +240,12 @@ async function pgMesinDetail(id) {
       <div style="margin-top:6px">${(r.perawatan_sparepart || []).map(x => `<span class="badge b-warn" style="margin:0 6px 4px 0">${esc(x.spareparts.nama)} ×${num(x.jumlah)}</span>`).join("")}</div></div>
       <button class="btn sm del" data-del="${r.id}">Hapus</button></div>`).join("") || `<p class="empty">Belum ada rekam perawatan</p>`}
   </div>
-  <div class="card" style="margin-top:16px"><h2>📈 Riwayat Penggunaan</h2><div class="tbl-wrap"><table><thead><tr><th>Tanggal</th><th>Shift</th><th>Produk</th><th>Jam</th><th>Output</th><th>Operator</th></tr></thead><tbody>
-    ${pakai.map(p => `<tr><td>${tgl(p.tanggal)}</td><td>${esc(p.shift || "-")}</td><td>${esc(p.produk?.nama || "-")}</td><td>${num(p.jam_operasi)}</td><td>${num(p.jumlah_output)}</td><td>${esc(p.operator || "-")}</td></tr>`).join("") || `<tr><td colspan="6" class="empty">Belum ada data</td></tr>`}
+  <div class="card" style="margin-top:16px"><h2>📈 Riwayat Penggunaan</h2><div class="tbl-wrap"><table><thead><tr><th>Tanggal</th><th>Shift</th><th>Produk</th><th>Jam</th><th>Output</th><th>Operator</th><th></th></tr></thead><tbody>
+    ${pakai.map(p => `<tr><td>${tgl(p.tanggal)}</td><td>${esc(p.shift || "-")}</td><td>${esc(p.produk?.nama || "-")}</td><td>${num(p.jam_operasi)}</td><td>${num(p.jumlah_output)}</td><td>${esc(p.operator || "-")}</td><td><button class="btn sm del" data-dp="${p.id}">✕</button></td></tr>`).join("") || `<tr><td colspan="7" class="empty">Belum ada data</td></tr>`}
   </tbody></table></div></div>`;
+  $("#edM").onclick = () => editForm("mesin", m, MESIN_FIELDS, () => pgMesinDetail(id));
   $("#delM").onclick = async () => { await hapus("mesin", id, `mesin "${m.nama}"`); location.hash = "#/mesin"; };
+  $$("[data-dp]").forEach(b => b.onclick = () => hapus("penggunaan_mesin", b.dataset.dp, "catatan penggunaan ini", () => pgMesinDetail(id)));
   $$("[data-del]").forEach(b => b.onclick = () => hapus("perawatan", b.dataset.del, "rekam perawatan ini", () => pgMesinDetail(id)));
 }
 
@@ -254,7 +279,7 @@ async function detailProduk(p) {
       <dt>Material</dt><dd>${esc(p.material || "-")}</dd><dt>Grade</dt><dd>${esc(p.grade || "-")}</dd><dt>Keterangan</dt><dd>${esc(p.keterangan || "-")}</dd></dl>
     <h3>Dapat diproduksi pada mesin:</h3>
     <div class="checks">${mesin.map(m => `<label><input type="checkbox" value="${m.id}" ${ada.has(m.id) ? "checked" : ""}> ${esc(m.nama)} <span class="muted small">(${esc(m.kode)})</span></label>`).join("") || `<span class="muted">Belum ada mesin</span>`}</div>
-    <p style="margin-top:16px;display:flex;gap:8px"><button class="btn primary" id="svPM">Simpan daftar mesin</button><button class="btn del" id="delP">Hapus produk</button></p>`);
+    <p style="margin-top:16px;display:flex;gap:8px"><button class="btn primary" id="svPM">Simpan daftar mesin</button><button class="btn" id="edP">✏️ Edit produk</button><button class="btn del" id="delP">Hapus produk</button></p>`);
   $("#svPM").onclick = async () => {
     try {
       const pilih = $$("#modalBody .checks input:checked").map(c => c.value);
@@ -263,6 +288,7 @@ async function detailProduk(p) {
       toast("Tersimpan"); closeModal(); pgProduk();
     } catch (e) { toast(e.message, true); }
   };
+  $("#edP").onclick = () => editForm("produk", p, PRODUK_FIELDS, pgProduk);
   $("#delP").onclick = () => hapus("produk", p.id, `produk "${p.nama}"`, pgProduk);
 }
 

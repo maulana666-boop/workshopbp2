@@ -9,7 +9,8 @@ const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const tgl = d => d ? new Date(d).toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" }) : "-";
 const num = n => Number(n || 0).toLocaleString("id-ID");
-const today = () => new Date().toISOString().slice(0, 10);
+const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const today = () => iso(new Date());
 const view = () => $("#view");
 
 function toast(msg, bad) {
@@ -71,9 +72,9 @@ function editForm(tabel, row, fields, after) {
 /* ---------- EKSPOR EXCEL & CETAK ---------- */
 const tools = () => `<button class="btn" id="xl">⬇ Excel</button> <button class="btn" onclick="cetak()">🖨 Cetak</button>`;
 function cetak() { $("main").dataset.tgl = new Date().toLocaleString("id-ID"); window.print(); }
-function exportXlsx(nama, rows) {
+function exportXlsx(nama, rows, polos) {
   if (!rows.length) return toast("Tidak ada data untuk diekspor", true);
-  const file = `${nama}-${today()}`;
+  const file = polos ? nama : `${nama}-${today()}`;
   if (window.XLSX) {
     const ws = XLSX.utils.json_to_sheet(rows);
     ws["!cols"] = Object.keys(rows[0]).map(k => ({ wch: Math.min(40, Math.max(k.length, ...rows.map(r => String(r[k] ?? "").length)) + 2) }));
@@ -117,7 +118,7 @@ $("#burger").onclick = () => toggleMenu(true);
 $("#scrim").onclick = () => toggleMenu(false);
 
 /* ---------- router ---------- */
-const routes = { dashboard: pgDashboard, sparepart: pgSparepart, mesin: pgMesin, produk: pgProduk, input: pgInput };
+const routes = { dashboard: pgDashboard, laporan: pgLaporan, sparepart: pgSparepart, mesin: pgMesin, produk: pgProduk, input: pgInput };
 window.addEventListener("hashchange", route);
 async function route() {
   toggleMenu(false);
@@ -424,6 +425,70 @@ function inp(name, label, type = "text", req = false, val = "") {
 }
 function pick(f, keys) {            // ambil field dari form; kosong -> null
   const o = {}; keys.forEach(k => { const v = f.get(k); o[k] = v === "" || v === null ? null : v; }); return o;
+}
+
+/* =====================================================================
+   LAPORAN BARANG MASUK / KELUAR (filter tanggal, Excel, cetak)
+   ===================================================================== */
+async function semuaBaris(buat) {          // ambil semua baris (Supabase membatasi 1000 per permintaan)
+  let out = [], i = 0;
+  for (;;) { const r = await q(buat().range(i, i + 999)); out = out.concat(r); if (r.length < 1000) return out; i += 1000; }
+}
+
+async function pgLaporan() {
+  const now = new Date();
+  let rows = [], dari = "", sampai = "", tipe = "";
+  view().innerHTML = `
+  <div class="page-head"><h1>📑 Laporan Barang Masuk/Keluar</h1><div>${tools()}</div></div>
+  <div class="card filter">
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:0 16px">
+      <div><label>Dari tanggal</label><input type="date" id="fDari" value="${iso(new Date(now.getFullYear(), now.getMonth(), 1))}"></div>
+      <div><label>Sampai tanggal</label><input type="date" id="fSampai" value="${today()}"></div>
+      <div><label>Jenis</label><select id="fTipe"><option value="">Masuk + Keluar</option><option value="masuk">Barang Masuk saja</option><option value="keluar">Barang Keluar saja</option></select></div>
+    </div>
+    <p style="margin:14px 0 0;display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn sm" data-p="hari">Hari ini</button><button class="btn sm" data-p="7">7 hari terakhir</button>
+      <button class="btn sm" data-p="bulan">Bulan ini</button><button class="btn sm" data-p="lalu">Bulan lalu</button></p>
+  </div>
+  <div class="card" style="margin-top:16px" id="hasil"></div>`;
+
+  async function muat() {
+    dari = $("#fDari").value; sampai = $("#fSampai").value; tipe = $("#fTipe").value;
+    if (!dari || !sampai) return toast("Isi tanggal dari dan sampai", true);
+    if (dari > sampai) return toast("Tanggal 'dari' harus sebelum atau sama dengan 'sampai'", true);
+    $("#hasil").innerHTML = `<p class="empty">Memuat…</p>`;
+    try {
+      rows = await semuaBaris(() => {
+        let r = sb.from("transaksi_sparepart").select("*, spareparts(kode,nama,merk,satuan), mesin(nama)")
+          .gte("tanggal", dari).lte("tanggal", sampai).order("tanggal").order("created_at").order("id");
+        return tipe ? r.eq("tipe", tipe) : r;
+      });
+    } catch (e) { $("#hasil").innerHTML = ""; return toast(e.message, true); }
+    const masuk = rows.filter(r => r.tipe === "masuk").length;
+    $("#hasil").innerHTML = `
+      <p class="print-only"><strong>Periode: ${tgl(dari)} s/d ${tgl(sampai)}${tipe ? " · hanya barang " + tipe : ""}</strong></p>
+      <p class="muted small" style="margin-top:0">${rows.length} transaksi · ${masuk} masuk · ${rows.length - masuk} keluar · ${tgl(dari)} – ${tgl(sampai)}</p>
+      <div class="tbl-wrap"><table><thead><tr><th>Tanggal</th><th>Kode</th><th>Sparepart</th><th>Merk</th><th>Jenis</th><th>Jumlah</th><th>Mesin</th><th>Petugas</th><th>Keterangan</th></tr></thead><tbody>
+      ${rows.map(t => `<tr><td>${tgl(t.tanggal)}</td><td>${esc(t.spareparts?.kode)}</td><td><strong>${esc(t.spareparts?.nama)}</strong></td><td>${esc(t.spareparts?.merk || "-")}</td>
+        <td><span class="badge ${t.tipe === "masuk" ? "b-ok" : "b-warn"}">${t.tipe}</span></td><td>${num(t.jumlah)} ${esc(t.spareparts?.satuan || "")}</td>
+        <td>${esc(t.mesin?.nama || "-")}</td><td>${esc(t.petugas || "-")}</td><td>${esc(t.keterangan || "")}</td></tr>`).join("") || `<tr><td colspan="9" class="empty">Tidak ada transaksi pada periode ini</td></tr>`}
+      </tbody></table></div>`;
+  }
+
+  const set = (a, b) => { $("#fDari").value = iso(a); $("#fSampai").value = iso(b); muat(); };
+  $$("[data-p]").forEach(b => b.onclick = () => {
+    const y = now.getFullYear(), m = now.getMonth(), p = b.dataset.p;
+    if (p === "hari") set(now, now);
+    else if (p === "7") set(new Date(y, m, now.getDate() - 6), now);
+    else if (p === "bulan") set(new Date(y, m, 1), now);
+    else set(new Date(y, m - 1, 1), new Date(y, m, 0));
+  });
+  ["#fDari", "#fSampai", "#fTipe"].forEach(id => $(id).onchange = muat);
+  $("#xl").onclick = () => exportXlsx(`barang-masuk-keluar_${dari}_sd_${sampai}`, rows.map(t => ({
+    Tanggal: t.tanggal, Kode: t.spareparts?.kode, "Nama Sparepart": t.spareparts?.nama, Merk: t.spareparts?.merk,
+    Jenis: t.tipe === "masuk" ? "Masuk" : "Keluar", Jumlah: Number(t.jumlah), Satuan: t.spareparts?.satuan,
+    Mesin: t.mesin?.nama, Petugas: t.petugas, Keterangan: t.keterangan })), true);
+  muat();
 }
 
 /* ---------- mulai ---------- */

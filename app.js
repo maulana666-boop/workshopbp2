@@ -65,7 +65,7 @@ async function hapus(tabel, id, label, after) {
 
 /* ---------- EDIT DATA (form edit generik) ---------- */
 const SP_FIELDS = [["kode", "Kode *"], ["nama", "Nama *"], ["merk", "Merk / Brand"], ["kategori", "Kategori"], ["satuan", "Satuan"], ["lokasi", "Lokasi gudang (rak/baris)"], ["stok_minimum", "Stok minimum", "number"], ["keterangan", "Keterangan"]];
-const MESIN_FIELDS = [["kode", "Kode mesin *"], ["nama", "Nama mesin *"], ["tipe", "Tipe"], ["merk", "Merk"], ["tahun", "Tahun", "number"], ["lokasi", "Lokasi / line"], ["status", "Status", "select", ["Aktif", "Perbaikan", "Nonaktif"]], ["keterangan", "Keterangan"]];
+const MESIN_FIELDS = [["kode", "Kode mesin *"], ["nama", "Nama mesin *"], ["tipe", "Tipe"], ["merk", "Merk"], ["tahun", "Tahun", "number"], ["lokasi", "Lokasi / line"], ["status", "Status", "select", ["Aktif", "Perbaikan", "Nonaktif"]], ["ket_status", "Catatan status / maintenance"], ["keterangan", "Keterangan"]];
 const PRODUK_FIELDS = [["kode", "Kode produk *"], ["nama", "Nama produk *"], ["tipe", "Tipe"], ["ukuran", "Ukuran"], ["material", "Material"], ["grade", "Grade"], ["keterangan", "Keterangan"]];
 
 function editForm(tabel, row, fields, after) {
@@ -102,6 +102,39 @@ function exportXlsx(nama, rows, polos) {
   }
 }
 const statusStok = s => Number(s.stok) <= 0 ? "Habis" : Number(s.stok) <= Number(s.stok_minimum || 0) ? "Menipis" : "Aman";
+
+/* ---------- STATUS MESIN & PRODUK BERJALAN ---------- */
+function ubahStatus(m, after) {
+  openModal(`<h2 style="margin-top:0">🔧 Status Mesin — ${esc(m.nama)}</h2>
+    <form id="sfrm"><label>Status</label>
+    <select name="status">${["Aktif", "Perbaikan", "Nonaktif"].map(v => `<option ${v === m.status ? "selected" : ""}>${v}</option>`).join("")}</select>
+    <label>Keterangan / catatan maintenance</label>
+    <textarea name="ket_status" rows="4" placeholder="mis. ganti bearing spindle, estimasi selesai 3 Des, menunggu sparepart">${esc(m.ket_status)}</textarea>
+    <p class="muted small">Kosongkan keterangan jika tidak diperlukan (mis. saat mesin sudah kembali Aktif).</p>
+    <button class="btn primary" type="submit">Simpan</button></form>`);
+  $("#sfrm").onsubmit = async e => {
+    e.preventDefault(); const f = new FormData(e.target);
+    try { await q(sb.from("mesin").update({ status: f.get("status"), ket_status: f.get("ket_status").trim() || null }).eq("id", m.id)); toast("✔ Status diperbarui"); closeModal(); after(); }
+    catch (err) { toast(err.message, true); }
+  };
+}
+
+function ubahProduksi(m, semua, linked, after) {
+  const o = p => `<option value="${p.id}" ${p.id === m.produk_berjalan_id ? "selected" : ""}>${esc(p.kode)} — ${esc(p.nama)}</option>`;
+  const a = semua.filter(p => linked.has(p.id)), b = semua.filter(p => !linked.has(p.id));
+  openModal(`<h2 style="margin-top:0">▶ Produk yang Sedang Dibuat — ${esc(m.nama)}</h2>
+    <form id="pfrm"><label>Produk</label>
+    <select name="produk_id"><option value="">— tidak ada (mesin idle) —</option>
+      ${a.length ? `<optgroup label="Dapat dibuat di mesin ini">${a.map(o).join("")}</optgroup>` : ""}
+      ${b.length ? `<optgroup label="Produk lain">${b.map(o).join("")}</optgroup>` : ""}</select>
+    <label>Quantity (pcs)</label><input name="qty" type="number" step="any" min="0" value="${esc(m.qty_produksi)}">
+    <button class="btn primary block" type="submit" style="max-width:200px">Simpan</button></form>`);
+  $("#pfrm").onsubmit = async e => {
+    e.preventDefault(); const f = new FormData(e.target), pid = f.get("produk_id"), qty = f.get("qty");
+    try { await q(sb.from("mesin").update({ produk_berjalan_id: pid || null, qty_produksi: pid && qty !== "" ? qty : null }).eq("id", m.id)); toast("✔ Tersimpan"); closeModal(); after(); }
+    catch (err) { toast(err.message, true); }
+  };
+}
 
 /* ---------- LOGIN / SESI ---------- */
 $("#loginForm").onsubmit = async e => {
@@ -157,7 +190,7 @@ async function pgDashboard() {
   const [sp, mesin, produk, rawat, trx] = await Promise.all([
     q(sb.from("v_sparepart_stok").select("*")),
     q(sb.from("mesin").select("*")),
-    q(sb.from("produk").select("id")),
+    q(sb.from("produk").select("id,kode,nama")),
     q(sb.from("perawatan").select("*, mesin(nama,kode)").order("tanggal", { ascending: false }).limit(5)),
     q(sb.from("transaksi_sparepart").select("*, spareparts(nama,satuan), mesin(nama)").order("created_at", { ascending: false }).limit(6)),
   ]);
@@ -183,6 +216,10 @@ async function pgDashboard() {
     <div class="card"><h2>🛠 Perawatan Terbaru</h2>
       ${rawat.length ? rawat.map(r => `<div class="row clickable" onclick="location.hash='#/mesin/${r.mesin_id}'"><div><strong>${esc(r.mesin?.nama)}</strong><small>${esc(r.jenis || "-")} · ${tgl(r.tanggal)}</small></div><span class="badge b-info">${esc(r.teknisi || "-")}</span></div>`).join("") : `<p class="empty">Belum ada data perawatan</p>`}
     </div>
+  </div>
+  <div class="card" style="margin-top:16px"><h2>⚙️ Status Mesin Saat Ini</h2>
+    ${mesin.length ? mesin.map(m => { const pr = produk.find(p => p.id === m.produk_berjalan_id);
+      return `<div class="row clickable" onclick="location.hash='#/mesin/${m.id}'"><div><strong>${esc(m.nama)}</strong><small>${pr ? "▶ " + esc(pr.nama) + (m.qty_produksi ? " · " + num(m.qty_produksi) + " pcs" : "") : "⏸ Tidak ada produksi"}${m.ket_status && m.status !== "Aktif" ? " · 🔧 " + esc(m.ket_status) : ""}</small></div>${badgeMesin(m.status)}</div>`; }).join("") : `<p class="empty">Belum ada mesin</p>`}
   </div>
   <div class="card" style="margin-top:16px"><h2>📦 Barang Masuk / Keluar Terakhir</h2>
     ${trx.length ? trx.map(t => `<div class="row"><div><strong>${esc(t.spareparts?.nama)}</strong><small>${tgl(t.tanggal)} · ${esc(t.mesin?.nama || t.keterangan || "-")}</small></div><span class="badge ${t.tipe === "masuk" ? "b-ok" : "b-warn"}">${t.tipe === "masuk" ? "+" : "−"}${num(t.jumlah)} ${esc(t.spareparts?.satuan || "")}</span></div>`).join("") : `<p class="empty">Belum ada transaksi</p>`}
@@ -241,7 +278,8 @@ async function detailSparepart(s) {
    MESIN
    ===================================================================== */
 async function pgMesin() {
-  const mesin = await q(sb.from("mesin").select("*").order("kode"));
+  const [mesin, produkAll] = await Promise.all([q(sb.from("mesin").select("*").order("kode")), q(sb.from("produk").select("id,kode,nama"))]);
+  const pn = Object.fromEntries(produkAll.map(p => [p.id, p]));
   view().innerHTML = `
   <div class="page-head"><h1>⚙️ Data Mesin</h1><div>${tools()} <a class="btn primary" href="#/input" onclick="sessionStorage.tab='mesin'">+ Tambah Mesin</a></div></div>
   <div class="grid mesin-grid">${mesin.map(m => `
@@ -249,8 +287,10 @@ async function pgMesin() {
       <div style="display:flex;justify-content:space-between;gap:8px"><strong style="font-size:17px">${esc(m.nama)}</strong>${badgeMesin(m.status)}</div>
       <p class="muted small" style="margin:6px 0">${esc(m.kode)} · ${esc(m.tipe || "-")}</p>
       <p class="small" style="margin:0">${esc(m.merk || "-")} ${m.tahun ? "(" + m.tahun + ")" : ""}<br>📍 ${esc(m.lokasi || "-")}</p>
+      ${pn[m.produk_berjalan_id] ? `<p class="small" style="margin:8px 0 0">▶ <strong>${esc(pn[m.produk_berjalan_id].nama)}</strong>${m.qty_produksi ? " · " + num(m.qty_produksi) + " pcs" : ""}</p>` : `<p class="small muted" style="margin:8px 0 0">⏸ Tidak ada produksi</p>`}
+      ${m.ket_status && m.status !== "Aktif" ? `<p class="small" style="margin:6px 0 0;color:var(--warn)">🔧 ${esc(m.ket_status)}</p>` : ""}
     </div>`).join("") || `<p class="empty">Belum ada mesin. Tambahkan lewat menu Input Data.</p>`}</div>`;
-  $("#xl").onclick = () => exportXlsx("data-mesin", mesin.map(m => ({ Kode: m.kode, Nama: m.nama, Tipe: m.tipe, Merk: m.merk, Tahun: m.tahun, Lokasi: m.lokasi, Status: m.status, Keterangan: m.keterangan })));
+  $("#xl").onclick = () => exportXlsx("data-mesin", mesin.map(m => ({ Kode: m.kode, Nama: m.nama, Tipe: m.tipe, Merk: m.merk, Tahun: m.tahun, Lokasi: m.lokasi, Status: m.status, "Catatan status": m.ket_status, "Produk berjalan": pn[m.produk_berjalan_id]?.nama, "Quantity (pcs)": m.qty_produksi, Keterangan: m.keterangan })));
 }
 
 async function pgMesinDetail(id) {
@@ -260,11 +300,21 @@ async function pgMesinDetail(id) {
     q(sb.from("penggunaan_mesin").select("*, produk(nama,kode)").eq("mesin_id", id).order("tanggal", { ascending: false }).limit(60)),
     q(sb.from("produk_mesin").select("produk(id,kode,nama,ukuran)").eq("mesin_id", id)),
   ]);
+  const semuaProduk = await q(sb.from("produk").select("id,kode,nama").order("kode"));
+  const berjalan = semuaProduk.find(p => p.id === m.produk_berjalan_id);
   const totalJam = pakai.reduce((a, p) => a + Number(p.jam_operasi || 0), 0);
   const totalOut = pakai.reduce((a, p) => a + Number(p.jumlah_output || 0), 0);
   view().innerHTML = `
   <div class="page-head"><h1>⚙️ ${esc(m.nama)}</h1><div><a class="btn" href="#/mesin">← Kembali</a> ${tools()} <button class="btn" id="edM">✏️ Edit</button> <button class="btn del" id="delM">Hapus mesin</button></div></div>
   <div class="grid two">
+    <div class="card" style="grid-column:1/-1"><div class="grid two">
+      <div><h2>🔧 Status Mesin</h2><p style="margin:0 0 8px">${badgeMesin(m.status)}</p>
+        <p style="margin:0 0 12px">${m.ket_status ? esc(m.ket_status) : `<span class="muted">Tidak ada catatan status</span>`}</p>
+        <button class="btn" id="stM">🔧 Ubah status / catatan maintenance</button></div>
+      <div><h2>▶ Sedang Diproduksi</h2>
+        ${berjalan ? `<p style="margin:0 0 4px"><strong style="font-size:18px">${esc(berjalan.nama)}</strong> <span class="muted">(${esc(berjalan.kode)})</span></p><p style="margin:0 0 12px">Quantity: <strong>${num(m.qty_produksi)}</strong> pcs</p>` : `<p class="muted" style="margin:0 0 12px">Tidak ada produksi (mesin idle)</p>`}
+        <button class="btn" id="prM">✏️ Ubah produk & quantity</button></div>
+    </div></div>
     <div class="card"><h2>Inventaris Mesin</h2><dl class="kv">
       <dt>Kode</dt><dd>${esc(m.kode)}</dd><dt>Tipe</dt><dd>${esc(m.tipe || "-")}</dd><dt>Merk</dt><dd>${esc(m.merk || "-")}</dd>
       <dt>Tahun</dt><dd>${m.tahun || "-"}</dd><dt>Lokasi</dt><dd>${esc(m.lokasi || "-")}</dd><dt>Status</dt><dd>${badgeMesin(m.status)}</dd>
@@ -287,6 +337,8 @@ async function pgMesinDetail(id) {
     ${pakai.map(p => `<tr><td>${tgl(p.tanggal)}</td><td>${esc(p.shift || "-")}</td><td>${esc(p.produk?.nama || "-")}</td><td>${num(p.jam_operasi)}</td><td>${num(p.jumlah_output)}</td><td>${esc(p.operator || "-")}</td><td><button class="btn sm del" data-dp="${p.id}">✕</button></td></tr>`).join("") || `<tr><td colspan="7" class="empty">Belum ada data</td></tr>`}
   </tbody></table></div></div>`;
   $("#xl").onclick = () => exportXlsx(`perawatan-${m.kode}`, rawat.map(r => ({ Tanggal: r.tanggal, Jenis: r.jenis, Deskripsi: r.deskripsi, Teknisi: r.teknisi, "Durasi (jam)": r.durasi_jam, "Sparepart dipakai": (r.perawatan_sparepart || []).map(x => `${x.spareparts.nama} x${x.jumlah}`).join(", ") })));
+  $("#stM").onclick = () => ubahStatus(m, () => pgMesinDetail(id));
+  $("#prM").onclick = () => ubahProduksi(m, semuaProduk, new Set(produk.map(x => x.produk.id)), () => pgMesinDetail(id));
   $("#edM").onclick = () => editForm("mesin", m, MESIN_FIELDS, () => pgMesinDetail(id));
   $("#delM").onclick = async () => { await hapus("mesin", id, `mesin "${m.nama}"`); location.hash = "#/mesin"; };
   $$("[data-dp]").forEach(b => b.onclick = () => hapus("penggunaan_mesin", b.dataset.dp, "catatan penggunaan ini", () => pgMesinDetail(id)));

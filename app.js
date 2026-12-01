@@ -1,7 +1,22 @@
 /* =====================================================================
    SISTEM PENGAWASAN PRODUKSI BAUT — logika aplikasi
    ===================================================================== */
-const sb = supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY);
+/* Mode login ulang (opsional di config.js: LOGIN_ULANG dan BATAS_JAM)
+   "tutup"  = harus login lagi setelah tab/browser ditutup (default)
+   "harian" = tetap login, tetapi wajib login ulang setelah BATAS_JAM jam (default 24)
+   "normal" = tetap login sampai menekan Keluar */
+const MODE_LOGIN = CONFIG.LOGIN_ULANG || "tutup";
+const sb = supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY, {
+  auth: { storage: MODE_LOGIN === "tutup" ? window.sessionStorage : window.localStorage },
+});
+function sesiKadaluarsa() {
+  if (MODE_LOGIN !== "harian") return false;
+  try {
+    const t = +localStorage.getItem("loginAt");
+    if (!t) { localStorage.setItem("loginAt", Date.now()); return false; }
+    return Date.now() - t > (CONFIG.BATAS_JAM || 24) * 3600e3;
+  } catch { return false; }
+}
 
 /* ---------- helper ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -97,12 +112,13 @@ $("#loginForm").onsubmit = async e => {
   $("#loginErr").textContent = "";
   const { error } = await sb.auth.signInWithPassword({ email: id, password: f.get("password") });
   if (error) $("#loginErr").textContent = "ID atau password salah.";
-  else boot();
+  else { try { localStorage.setItem("loginAt", Date.now()); } catch {} boot(); }
 };
 $("#logout").onclick = async e => { e.preventDefault(); await sb.auth.signOut(); location.hash = ""; boot(); };
 
 async function boot() {
-  const { data: { session } } = await sb.auth.getSession();
+  let { data: { session } } = await sb.auth.getSession();
+  if (session && sesiKadaluarsa()) { await sb.auth.signOut(); session = null; toast("Sesi berakhir, silakan login ulang"); }
   $("#login").classList.toggle("hidden", !!session);
   $("#app").classList.toggle("hidden", !session);
   if (session) {
@@ -121,6 +137,7 @@ $("#scrim").onclick = () => toggleMenu(false);
 const routes = { dashboard: pgDashboard, laporan: pgLaporan, sparepart: pgSparepart, mesin: pgMesin, produk: pgProduk, input: pgInput };
 window.addEventListener("hashchange", route);
 async function route() {
+  if (sesiKadaluarsa()) { await sb.auth.signOut(); toast("Sesi berakhir, silakan login ulang"); return boot(); }
   toggleMenu(false);
   const [name, arg] = location.hash.replace("#/", "").split("/");
   const key = routes[name] ? name : "dashboard";
